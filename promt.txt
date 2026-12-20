@@ -1,0 +1,296 @@
+--[[
+    DiCi Hub  |  v10.1 (clean wrapper - không có bypass key)
+]]
+
+local NAME = "DiCi Store"
+local MAIN = "https://raw.githubusercontent.com/realkidhub/realkid/refs/heads/main/main.lua"
+
+local LOGO_ASSET_ID = "" -- ví dụ: "rbxassetid://1234567890"
+local LOGO_FILE = "dicistore.png"
+
+local G = _G
+pcall(function()
+	if typeof(getgenv) == "function" then G = getgenv() end
+end)
+if type(G) ~= "table" then G = _G end
+
+local Players = game:GetService("Players")
+
+local logoAsset = nil
+local logoTried = false
+
+local function resolveLogo()
+	if logoAsset then return logoAsset end
+	if logoTried then return nil end
+	logoTried = true
+
+	if type(LOGO_ASSET_ID) == "string" and LOGO_ASSET_ID ~= "" then
+		logoAsset = LOGO_ASSET_ID
+		return logoAsset
+	end
+
+	if type(isfile) == "function" and isfile(LOGO_FILE) then
+		for _, fnName in ipairs({ "getcustomasset", "getsynasset", "getasset" }) do
+			local fn = rawget(G, fnName) or _G[fnName]
+			if type(fn) == "function" then
+				local ok, res = pcall(fn, LOGO_FILE)
+				if ok and type(res) == "string" and #res > 0 then
+					logoAsset = res
+					return res
+				end
+			end
+		end
+	end
+	return nil
+end
+
+local function fixText(s)
+	if type(s) ~= "string" or #s < 4 then return s end
+	local low = string.lower(s)
+	if not (string.find(low, "realkid", 1, true)
+		or string.find(low, "real kid", 1, true)
+		or string.find(low, "slickrick", 1, true)
+		or string.find(low, "slick rick", 1, true)
+		or string.find(low, "kietaanh", 1, true)
+		or string.find(low, "kiet aanh", 1, true)) then
+		return s
+	end
+	local o = s
+	o = string.gsub(o, "[Rr][Ee][Aa][Ll]%s*[Kk][Ii][Dd]%s*[Hh][Uu][Bb]", NAME)
+	o = string.gsub(o, "[Rr][Ee][Aa][Ll]%s*[Kk][Ii][Dd]%s*[Mm][Oo][Dd][Ss]?", NAME)
+	o = string.gsub(o, "[Rr][Ee][Aa][Ll]%s*[Kk][Ii][Dd]", NAME)
+	o = string.gsub(o, "[Ss][Ll][Ii][Cc][Kk]%s*[Rr][Ii][Cc][Kk]", NAME)
+	o = string.gsub(o, "[Kk][Ii][Ee][Tt][Aa][Aa][Nn][Hh]%s*[Dd][Zz]%s*1", NAME)
+	o = string.gsub(o, "[Kk][Ii][Ee][Tt][Aa][Aa][Nn][Hh]", NAME)
+	return o
+end
+
+local function fixInstance(inst)
+	if not inst then return end
+	local okc, cls = pcall(function() return inst.ClassName end)
+	if not okc then return end
+	if cls ~= "TextLabel" and cls ~= "TextButton" and cls ~= "TextBox" then return end
+
+	local ok, v = pcall(function() return inst.Text end)
+	if ok and type(v) == "string" then
+		local nv = fixText(v)
+		if nv ~= v then pcall(function() inst.Text = nv end) end
+	end
+
+	if cls == "TextBox" then
+		local ok2, pv = pcall(function() return inst.PlaceholderText end)
+		if ok2 and type(pv) == "string" then
+			local np = fixText(pv)
+			if np ~= pv then pcall(function() inst.PlaceholderText = np end) end
+		end
+	end
+end
+
+local GUI_HINTS = {
+	"DiCi Store",
+	"dicistore",
+	"kietaanh",
+	"kiểm tra",
+	"kiem tra",
+	"realkid",
+}
+
+local function textIsHub(s)
+	if type(s) ~= "string" or #s < 3 then return false end
+	local low = string.lower(s)
+	for i = 1, #GUI_HINTS do
+		if string.find(low, GUI_HINTS[i], 1, true) then return true end
+	end
+	return false
+end
+
+local function ancestorGui(inst)
+	local p = inst
+	for _ = 1, 12 do
+		p = p and p.Parent
+		if not p then return nil end
+		local ok, cls = pcall(function() return p.ClassName end)
+		if ok and (cls == "ScreenGui" or cls == "SurfaceGui" or cls == "BillboardGui") then
+			return p
+		end
+	end
+	return nil
+end
+
+local chosen = setmetatable({}, { __mode = "k" })
+local logoDone = false
+
+local function pickLogo(gui)
+	local c = chosen[gui]
+	if c and c.Parent then return c end
+
+	local best, bestScore = nil, -1
+	local ok, list = pcall(function() return gui:GetDescendants() end)
+	if not ok then return nil end
+
+	for i = 1, #list do
+		local inst = list[i]
+		local okc, cls = pcall(function() return inst.ClassName end)
+		if okc and (cls == "ImageLabel" or cls == "ImageButton") then
+			local okv, vis = pcall(function() return inst.Visible end)
+			local oks, sz = pcall(function() return inst.AbsoluteSize end)
+			if okv and vis and oks and sz.X >= 26 and sz.Y >= 26 then
+				local area = sz.X * sz.Y
+				local ratio = sz.X / math.max(sz.Y, 1)
+				local score = area
+				local nm = string.lower(inst.Name)
+				if string.find(nm, "logo", 1, true)
+					or string.find(nm, "avatar", 1, true)
+					or string.find(nm, "brand", 1, true)
+					or string.find(nm, "banner", 1, true) then
+					score = score * 60
+				end
+				if ratio < 0.45 or ratio > 2.2 then score = score * 0.1 end
+				if score > bestScore then
+					best, bestScore = inst, score
+				end
+			end
+		end
+	end
+
+	if best then chosen[gui] = best end
+	return best
+end
+
+local function applyLogo(gui)
+	local asset = resolveLogo()
+	if not asset then return false end
+	local img = pickLogo(gui)
+	if not img then return false end
+
+	local changed = false
+	pcall(function()
+		if img.Image ~= asset then
+			img.Image = asset
+			changed = true
+		end
+		img.ImageTransparency = 0
+		img.ImageColor3 = Color3.fromRGB(255, 255, 255)
+	end)
+	pcall(function()
+		if img:IsA("ImageButton") then
+			img.HoverImage = ""
+			img.PressedImage = ""
+		end
+	end)
+
+	if changed and not logoDone then
+		logoDone = true
+		pcall(function()
+			game:GetService("StarterGui"):SetCore("SendNotification", {
+				Title = NAME,
+				Text = "Đã thay logo MFC - MINH TRI DO",
+				Duration = 5,
+			})
+		end)
+	end
+	return changed
+end
+
+local wired = setmetatable({}, { __mode = "k" })
+
+local function roots()
+	local t = {}
+	pcall(function() t[#t + 1] = game:GetService("CoreGui") end)
+	pcall(function()
+		local lp = Players.LocalPlayer
+		local pg = lp and lp:FindFirstChild("PlayerGui")
+		if pg then t[#t + 1] = pg end
+	end)
+	return t
+end
+
+local function scanRoot(root)
+	local ok, list = pcall(function() return root:GetDescendants() end)
+	if not ok then return end
+
+	local guis = {}
+	for i = 1, #list do
+		local inst = list[i]
+		local okc, cls = pcall(function() return inst.ClassName end)
+		if okc and (cls == "TextLabel" or cls == "TextButton") then
+			fixInstance(inst)
+			local ok2, txt = pcall(function() return inst.Text end)
+			if ok2 and textIsHub(txt) then
+				local g = ancestorGui(inst)
+				if g then guis[g] = true end
+			end
+		end
+	end
+
+	for g in pairs(guis) do
+		pcall(applyLogo, g)
+	end
+end
+
+local function wireAndScan()
+	for _, root in ipairs(roots()) do
+		if not wired[root] then
+			wired[root] = true
+			pcall(function()
+				root.DescendantAdded:Connect(function(o)
+					pcall(fixInstance, o)
+					local okc, cls = pcall(function() return o.ClassName end)
+					if okc and (cls == "ImageLabel" or cls == "ImageButton") then
+						task.defer(function()
+							local g = ancestorGui(o)
+							if g then pcall(applyLogo, g) end
+						end)
+					end
+				end)
+			end)
+		end
+		pcall(scanRoot, root)
+	end
+end
+
+G.__KAD = { name = NAME, rescan = wireAndScan, logo = function() return logoAsset end }
+
+for _, d in ipairs({ 1, 3, 6, 10, 15, 22, 30, 42, 60, 75, 95 }) do
+	task.delay(d, function() pcall(wireAndScan) end)
+end
+
+local function notify(txt)
+	pcall(function()
+		game:GetService("StarterGui"):SetCore("SendNotification", {
+			Title = NAME,
+			Text = tostring(txt),
+			Duration = 7,
+		})
+	end)
+end
+
+local function boot()
+	local src = game:HttpGet(MAIN)
+	if type(src) ~= "string" or #src < 20 then
+		error("không tải được main.lua của hub")
+	end
+	local fn, err = loadstring(src)
+	if type(fn) ~= "function" then
+		error("main.lua lỗi: " .. tostring(err))
+	end
+	fn()
+end
+
+if G.__KAD_BUSY then
+	notify("Đang nạp rồi, đợi chút...")
+	return
+end
+G.__KAD_BUSY = true
+
+notify("Đang nạp menu, chờ chút (10-40s)...")
+local ok, err = pcall(boot)
+G.__KAD_BUSY = nil
+
+if not ok then
+	warn("[" .. NAME .. "] " .. tostring(err))
+	notify("Lỗi: " .. tostring(err):sub(1, 90))
+else
+	task.wait(0.5)
+	pcall(wireAndScan)
+end
